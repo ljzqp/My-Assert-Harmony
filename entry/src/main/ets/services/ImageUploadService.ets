@@ -50,18 +50,25 @@ export class ImageUploadService {
     console.info(`ImageUploadService: Reading file from ${actualPath}`);
 
     // 读取图片文件
-    const file = fileIo.openSync(actualPath, fileIo.OpenMode.READ_ONLY);
-    const stat = fileIo.statSync(actualPath);
-    const buffer = new ArrayBuffer(stat.size);
-    fileIo.readSync(file.fd, buffer);
-    fileIo.closeSync(file);
+    const file: fileIo.File = await fileIo.open(actualPath, fileIo.OpenMode.READ_ONLY);
+    let buffer: ArrayBuffer;
+    try {
+      const stat: fileIo.Stat = await fileIo.stat(file.fd);
+      buffer = new ArrayBuffer(stat.size);
+      const bytesRead: number = await fileIo.read(file.fd, buffer);
+      if (bytesRead !== stat.size) {
+        throw new Error('Incomplete image read');
+      }
+    } finally {
+      await fileIo.close(file);
+    }
 
-    console.info(`ImageUploadService: File size ${stat.size} bytes`);
+    console.info(`ImageUploadService: File size ${buffer.byteLength} bytes`);
 
     // 将图片转换为Base64
     const base64Helper = new util.Base64Helper();
     const uint8Array = new Uint8Array(buffer);
-    const imageBase64 = base64Helper.encodeToStringSync(uint8Array);
+    const imageBase64: string = await base64Helper.encodeToString(uint8Array);
 
     console.info(`ImageUploadService: Base64 encoded, length ${imageBase64.length}`);
 
