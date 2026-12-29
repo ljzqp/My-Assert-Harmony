@@ -32,6 +32,7 @@ export struct AddAssetPage {
   @State icon: string = '✨';
   @State imageUrl: string = '';
   @State isIconPickerOpen: boolean = false;
+  @State isCopyingImage: boolean = false;
   @State isProcessingImage: boolean = false; // 图片处理中状态
 
   /**
@@ -90,7 +91,8 @@ export struct AddAssetPage {
    * 综合表单校验
    */
   private isFormValid(): boolean {
-    return this.validateName() === '' &&
+    return !this.isCopyingImage &&
+           this.validateName() === '' &&
            this.validatePrice() === '' &&
            this.validateDate() === '' &&
            this.validateTargetDays() === '' &&
@@ -139,20 +141,17 @@ export struct AddAssetPage {
         const originalPath = `${filesDir}/${originalFileName}`;
 
         // 复制图片到应用沙箱目录
-        const sourceFile = fileIo.openSync(sourceUri, fileIo.OpenMode.READ_ONLY);
-        const destFile = fileIo.openSync(originalPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
-
-        // 读取源文件并写入目标文件
-        const bufferSize = 4096;
-        const buffer = new ArrayBuffer(bufferSize);
-        let readLen = fileIo.readSync(sourceFile.fd, buffer);
-        while (readLen > 0) {
-          fileIo.writeSync(destFile.fd, buffer, { length: readLen });
-          readLen = fileIo.readSync(sourceFile.fd, buffer);
+        this.isCopyingImage = true;
+        try {
+          const sourceFile: fileIo.File = await fileIo.open(sourceUri, fileIo.OpenMode.READ_ONLY);
+          try {
+            await fileIo.copyFile(sourceFile.fd, originalPath);
+          } finally {
+            await fileIo.close(sourceFile);
+          }
+        } finally {
+          this.isCopyingImage = false;
         }
-
-        fileIo.closeSync(sourceFile);
-        fileIo.closeSync(destFile);
 
         // 开始处理图片
         this.isProcessingImage = true;
@@ -339,6 +338,7 @@ export struct AddAssetPage {
                   })
               }
               .layoutWeight(1)
+              .enabled(!this.isCopyingImage)
             }
             .width('100%')
             .justifyContent(FlexAlign.Center)

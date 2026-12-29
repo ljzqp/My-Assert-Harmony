@@ -43,7 +43,38 @@ export class ImageCompressService {
     console.info(`ImageCompressService: Compressing ${actualSourcePath}`);
 
     // 创建图片源
-    const imageSource = image.createImageSource(actualSourcePath);
+    const imageSource: image.ImageSource = image.createImageSource(actualSourcePath);
+    let packedData: ArrayBuffer;
+    try {
+      packedData = await ImageCompressService.packImage(imageSource, maxWidth, maxHeight, quality);
+    } finally {
+      await imageSource.release();
+    }
+
+    console.info(`ImageCompressService: Compressed size ${packedData.byteLength} bytes`);
+
+    // 写入目标文件
+    const destFile: fileIo.File = await fileIo.open(destPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
+    try {
+      const bytesWritten: number = await fileIo.write(destFile.fd, packedData);
+      if (bytesWritten !== packedData.byteLength) {
+        throw new Error('Incomplete image write');
+      }
+    } finally {
+      await fileIo.close(destFile);
+    }
+
+    console.info(`ImageCompressService: Saved to ${destPath}`);
+
+    return destPath;
+  }
+
+  private static async packImage(
+    imageSource: image.ImageSource,
+    maxWidth: number,
+    maxHeight: number,
+    quality: number
+  ): Promise<ArrayBuffer> {
     const imageInfo = await imageSource.getImageInfo();
 
     console.info(`ImageCompressService: Original size ${imageInfo.size.width}x${imageInfo.size.height}`);
@@ -71,35 +102,21 @@ export class ImageCompressService {
       }
     };
 
-    const pixelMap = await imageSource.createPixelMap(decodingOptions);
-
-    // 创建图片打包器
-    const imagePacker = image.createImagePacker();
-
-    // 打包配置
-    const packingOptions: image.PackingOption = {
-      format: 'image/jpeg',
-      quality: quality
-    };
-
-    // 打包为 ArrayBuffer
-    const packedData = await imagePacker.packing(pixelMap, packingOptions);
-
-    console.info(`ImageCompressService: Compressed size ${packedData.byteLength} bytes`);
-
-    // 写入目标文件
-    const destFile = fileIo.openSync(destPath, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
-    fileIo.writeSync(destFile.fd, packedData);
-    fileIo.closeSync(destFile);
-
-    // 释放资源
-    pixelMap.release();
-    imagePacker.release();
-    imageSource.release();
-
-    console.info(`ImageCompressService: Saved to ${destPath}`);
-
-    return destPath;
+    const pixelMap: image.PixelMap = await imageSource.createPixelMap(decodingOptions);
+    try {
+      const imagePacker: image.ImagePacker = image.createImagePacker();
+      try {
+        const packingOptions: image.PackingOption = {
+          format: 'image/jpeg',
+          quality: quality
+        };
+        return await imagePacker.packing(pixelMap, packingOptions);
+      } finally {
+        await imagePacker.release();
+      }
+    } finally {
+      await pixelMap.release();
+    }
   }
 
   /**
